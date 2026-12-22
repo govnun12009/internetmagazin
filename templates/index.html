@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>SNKR STREET — Кроссовки и уличная одежда</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        /* Модальные окна авторизации/регистрации */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); backdrop-filter: blur(16px); z-index: 999; justify-content: center; align-items: center; }
+        .modal-content { background: #16181d; padding: 40px; border-radius: 20px; border: 1px solid var(--border); width: 100%; max-width: 400px; position: relative; }
+        .close-btn { position: absolute; top: 15px; right: 20px; font-size: 24px; cursor: pointer; color: var(--text-muted); }
+        .price-calculator { margin-top: 15px; padding: 12px; background: rgba(168, 85, 247, 0.06); border: 1px dashed rgba(168, 85, 247, 0.28); border-radius: 8px; text-align: center; }
+        /* Состав заказа в личном кабинете */
+        .order-items-row { background: rgba(168, 85, 247, 0.03); }
+        .order-items-row td { padding: 0 20px 14px 20px; }
+        .order-details summary { cursor: pointer; color: #c084fc; font-weight: 700; font-size: 13px; padding: 6px 0; list-style: none; }
+        .order-details summary::-webkit-details-marker { display: none; }
+        .order-details summary::before { content: '▸ '; }
+        .order-details[open] summary::before { content: '▾ '; }
+        .items-table { margin-top: 10px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+        .items-table th, .items-table td { padding: 10px 14px; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <!-- Верхняя строка: имя магазина и блок входа -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; padding: 0 10px;">
+        <span style="font-size: 14px; color: var(--text-muted);">👟 SNKR STREET &nbsp;|&nbsp; Вы зашли как: <b style="color: #fff;">{{ current_user }}</b></span>
+        <div>
+            {% if user_role == 'guest' %}
+                <button onclick="openModal('loginModal')" style="background: none; border: none; color: var(--text-main); font-weight: 700; cursor: pointer; margin-right: 15px;">Войти в аккаунт</button>
+                <button onclick="openModal('regModal')" style="background: var(--accent-purple); border: none; padding: 10px 20px; border-radius: 10px; color: #fff; font-weight: 700; cursor: pointer;">Регистрация</button>
+            {% else %}
+                {% if user_role == 'admin' %}<a href="/admin" style="color: #c084fc; text-decoration: none; margin-right: 20px; font-weight: 700;">[Админка]</a><a href="/analytics" style="color: #c084fc; text-decoration: none; margin-right: 20px; font-weight: 700;">[Аналитика]</a>{% endif %}
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 700;">Выйти</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Витрина магазина -->
+    <div class="salon-card">
+        <div class="studio-tag">SNEAKERS · STREETWEAR · CULTURE</div>
+        <h1 class="salon-name">SNKR STREET</h1>
+        <p class="salon-description">Магазин оригинальных кроссовок и уличной одежды. В каталоге — культовые модели Nike, Adidas, Jordan, New Balance и Vans, а также худи, футболки и аксессуары. Выберите товар и количество, а итоговую сумму заказа система рассчитает автоматически по цене из базы магазина.</p>
+
+        <div class="gallery-container">
+            <div class="gallery-title">Категории и хиты сезона</div>
+            <div class="works-gallery">
+                <div class="work-item">
+                    <img src="{{ url_for('static', filename='service_1.webp') }}" alt="Кроссовки">
+                    <div class="work-label">Классические кроссовки</div>
+                </div>
+                <div class="work-item">
+                    <img src="{{ url_for('static', filename='service_2.webp') }}" alt="Одежда">
+                    <div class="work-label">Уличная одежда и аксессуары</div>
+                </div>
+                <div class="work-item">
+                    <img src="{{ url_for('static', filename='service_3.webp') }}" alt="Хайтопы">
+                    <div class="work-label">Баскетбольные хайтопы</div>
+                </div>
+                <div class="work-item">
+                    <img src="{{ url_for('static', filename='service_4.webp') }}" alt="Образ">
+                    <div class="work-label">Готовые образы</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основная раскладка: форма слева, таблицы справа -->
+    {% if user_role == 'admin' %}
+    <div class="main-layout">
+    {% else %}
+    <div style="display: flex; flex-direction: column; align-items: center; width: 100%;">
+    {% endif %}
+
+        <!-- Форма оформления заказа -->
+        <div class="form-box" style="width: 100%; max-width: 460px;">
+            <h3>Оформить заказ</h3>
+            <form id="orderForm">
+                <label>Товар:</label>
+                <select id="productId" onchange="calculateTotalPrice()">
+                    {% for item in catalog %}
+                    <option value="{{ item.code }}">{{ item.brand }} {{ item.name }} ({{ item.size }}) — {{ '{:,.0f}'.format(item.price) }} ₽</option>
+                    {% endfor %}
+                </select>
+
+                <label>Количество:</label>
+                <input type="number" id="quantity" min="1" max="10" value="1" onchange="calculateTotalPrice()" oninput="calculateTotalPrice()" required>
+
+                <label>Способ оплаты:</label>
+                <select id="payMethod">
+                    <option value="Карта">Банковская карта</option>
+                    <option value="Наличные">Наличные при получении</option>
+                    <option value="СБП">Система быстрых платежей (СБП)</option>
+                </select>
+
+                <!-- Онлайн-калькулятор стоимости -->
+                <div class="price-calculator">
+                    <span style="font-size: 13px; color: var(--text-muted);">Итоговая сумма заказа:</span>
+                    <div id="livePriceDisplay" style="font-size: 20px; font-weight: 800; color: #c084fc; margin-top: 4px;">0.00 ₽</div>
+                </div>
+
+                <button type="submit">👟 Оформить заказ</button>
+            </form>
+            <div id="statusMsg" class="status-msg"></div>
+        </div>
+
+        <!-- Каталог товаров -->
+        <div class="table-container" style="width: 100%; max-width: 900px; margin-top: 30px;">
+            <h3 style="padding: 20px; margin: 0; color: #c084fc;">🛍 Каталог магазина</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Бренд</th>
+                        <th>Товар</th>
+                        <th>Категория</th>
+                        <th>Размер</th>
+                        <th>Цена</th>
+                        <th>Остаток</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in catalog %}
+                    <tr>
+                        <td style="color: #c084fc; font-weight: 600;">{{ item.brand }}</td>
+                        <td style="color: #fff; font-weight: 600;">{{ item.name }}</td>
+                        <td>{{ item.category }}</td>
+                        <td>{{ item.size }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ '{:,.0f}'.format(item.price) }} ₽</td>
+                        <td>{{ item.stock }} шт.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Личные заказы авторизованного покупателя -->
+        {% if user_role == 'buyer_auth' %}
+        <div class="table-container" style="width: 100%; max-width: 900px; margin-top: 30px;">
+            <h3 style="padding: 20px; margin: 0; color: #c084fc;">📦 Ваши заказы</h3>
+            {% if user_orders %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер заказа</th>
+                        <th>Дата</th>
+                        <th>Оплата</th>
+                        <th>Сумма</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for order in user_orders %}
+                    <tr>
+                        <td><b>#{{ order.id }}</b></td>
+                        <td>{{ order.order_date }}</td>
+                        <td>{{ order.payment }}</td>
+                        <td style="color: #c084fc; font-weight: 700;">{{ order.total_price }}</td>
+                        <td><span class="status-badge">{{ order.status }}</span></td>
+                    </tr>
+                    <tr class="order-items-row">
+                        <td colspan="5">
+                            <details class="order-details">
+                                <summary>🛍 Состав заказа №{{ order.id }} ({{ order.composition|length }} поз.)</summary>
+                                <table class="items-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Товар</th>
+                                            <th>Категория</th>
+                                            <th>Размер</th>
+                                            <th>Кол-во</th>
+                                            <th>Цена позиции</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for item in order.composition %}
+                                        <tr>
+                                            <td style="color: #fff; font-weight: 600;">{{ item.product_name }}</td>
+                                            <td>{{ item.category }}</td>
+                                            <td>{{ item.size }}</td>
+                                            <td>{{ item.quantity }} шт.</td>
+                                            <td style="color: #34d399; font-weight: 700;">{{ item.position_price }}</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </details>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="padding: 0 20px 20px 20px; color: var(--text-muted); margin: 0; font-size: 14px;">У вас пока нет заказов.</p>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Все заказы магазина (только для админа) -->
+        {% if user_role == 'admin' %}
+        <div class="table-container">
+            <h3 style="padding: 20px 20px 0 20px; margin-bottom: 15px;">Журнал заказов магазина</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Покупатель</th>
+                        <th>Дата</th>
+                        <th>Оплата</th>
+                        <th>Сумма</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td><b>#{{ row.id }}</b></td>
+                        <td style="color: #c084fc; font-weight: 600;">{{ row.buyer_name }}</td>
+                        <td>{{ row.order_date }}</td>
+                        <td>{{ row.payment }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ row.total_price }}</td>
+                        <td>{{ row.status }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Модальное окно входа -->
+    <div id="loginModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('loginModal')">&times;</span>
+            <h2>Авторизация</h2>
+            <label>Email:</label>
+            <input type="email" id="loginEmail" required>
+            <label>Пароль:</label>
+            <input type="password" id="loginPassword" required>
+            <button onclick="handleLogin()" class="modal-action">Войти</button>
+        </div>
+    </div>
+
+    <!-- Модальное окно регистрации -->
+    <div id="regModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('regModal')">&times;</span>
+            <h2>Регистрация</h2>
+            <label>ФИО:</label>
+            <input type="text" id="regFio" required>
+            <label>Email:</label>
+            <input type="email" id="regEmail" required>
+            <label>Пароль:</label>
+            <input type="password" id="regPassword" required>
+            <label>Телефон:</label>
+            <input type="text" id="regPhone" placeholder="+7 (___) ___-__-__">
+            <label>Дата рождения:</label>
+            <input type="date" id="regBirthday" required>
+            <button onclick="handleRegister()" class="modal-action">Зарегистрироваться</button>
+        </div>
+    </div>
+
+    <script>
+        // Открыть/закрыть модальное окно
+        function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+        function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+        // Словарь цен товаров (формируется из каталога сервером)
+        const PRODUCT_PRICES = {
+            {% for item in catalog %}"{{ item.code }}": {{ item.price }},{% endfor %}
+        };
+
+        // Онлайн-расчёт стоимости: цена товара × количество
+        function calculateTotalPrice() {
+            const productId = document.getElementById('productId').value;
+            const quantity = parseInt(document.getElementById('quantity').value) || 0;
+            const display = document.getElementById('livePriceDisplay');
+            const price = PRODUCT_PRICES[productId] || 0;
+            const total = price * quantity;
+            display.innerText = total.toLocaleString('ru-RU') + ".00 ₽";
+        }
+
+        // Инициализация калькулятора при загрузке
+        window.addEventListener('DOMContentLoaded', calculateTotalPrice);
+
+        // Вход в аккаунт
+        async function handleLogin() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            const res = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+            if (res.ok) { window.location.reload(); } else { alert('Неверные данные авторизации'); }
+        }
+
+        // Регистрация покупателя
+        async function handleRegister() {
+            const fio = document.getElementById('regFio').value;
+            const email = document.getElementById('regEmail').value;
+            const password = document.getElementById('regPassword').value;
+            const phone = document.getElementById('regPhone').value;
+            const birthday = document.getElementById('regBirthday').value;
+            const res = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fio, email, password, phone, birthday }) });
+            if (res.ok) { window.location.reload(); } else { alert('Ошибка регистрации'); }
+        }
+
+        // Отправка формы заказа
+        document.getElementById('orderForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const body = {
+                productId: document.getElementById('productId').value,
+                quantity: document.getElementById('quantity').value,
+                payMethod: document.getElementById('payMethod').value
+            };
+            const res = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await res.json();
+
+            const msg = document.getElementById('statusMsg');
+            msg.style.display = 'block';
+            if (res.ok) {
+                msg.innerText = "👟 Заказ успешно оформлен!";
+                msg.style.color = "var(--accent-green)";
+                msg.style.border = "1px solid var(--accent-green)";
+                setTimeout(() => window.location.reload(), 1500);
+            } else {
+                msg.innerText = data.message || "Ошибка оформления заказа";
+                msg.style.color = "#ef4444";
+                msg.style.border = "1px solid #ef4444";
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Панель управления — SNKR STREET</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div style="max-width: 1400px; margin: 0 auto; padding: 20px;">
+        <!-- Шапка админки -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+            <h1>🔒 Панель Управления Магазином</h1>
+            <div>
+                <a href="/" style="color: var(--text-muted); text-decoration: none; margin-right: 20px; font-weight: 600;">← На главную</a>
+                <a href="/analytics" style="color: #c084fc; text-decoration: none; margin-right: 20px; font-weight: 700;">📊 Аналитика</a>
+                <a href="/logout" style="color: #ef4444; text-decoration: none; font-weight: 600;">Выйти</a>
+            </div>
+        </div>
+
+        <!-- Таблица всех заказов -->
+        <div class="table-container" style="margin-bottom: 40px;">
+            <h3 style="padding: 20px 20px 0 20px; margin-bottom: 10px;">Все заказы магазина</h3>
+            <p style="padding: 0 20px; color: var(--text-muted); font-size: 13px; margin-bottom: 15px;">💡 Кликните на строку с заказом, чтобы открыть карточку покупателя ниже.</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Покупатель</th>
+                        <th>Дата</th>
+                        <th>Оплата</th>
+                        <th>Сумма</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr class="order-row" style="cursor: pointer;"
+                        data-id="{{ row.id }}"
+                        data-buyer="{{ row.buyer_name }}"
+                        data-date="{{ row.order_date }}"
+                        data-pay="{{ row.payment }}"
+                        data-price="{{ row.total_price }}"
+                        data-status="{{ row.status }}">
+                        <td><b>#{{ row.id }}</b></td>
+                        <td style="color: #fff; font-weight: 600;">{{ row.buyer_name }}</td>
+                        <td>{{ row.order_date }}</td>
+                        <td>{{ row.payment }}</td>
+                        <td style="color: #34d399; font-weight: 700;">{{ row.total_price }}</td>
+                        <td>{{ row.status }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Карточка выбранного заказа -->
+        <div class="form-box">
+            <h3>📋 Карточка покупателя по выбранному заказу</h3>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; text-align: left;">
+                <div>
+                    <label>Номер заказа</label>
+                    <div id="card-id" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Покупатель</label>
+                    <div id="card-buyer" class="card-value">-</div>
+                </div>
+                <div>
+                    <label>Дата заказа</label>
+                    <div id="card-date" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Способ оплаты</label>
+                    <div id="card-pay" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Статус заказа</label>
+                    <div id="card-status" class="card-value-plain">-</div>
+                </div>
+                <div>
+                    <label>Итоговая сумма из СУБД</label>
+                    <div id="card-price" class="card-value-price">-</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Заполнение карточки покупателя по клику на строку таблицы
+        document.querySelectorAll('.order-row').forEach(row => {
+            row.addEventListener('click', function() {
+                document.getElementById('card-id').innerText = '#' + this.dataset.id;
+                document.getElementById('card-buyer').innerText = this.dataset.buyer;
+                document.getElementById('card-date').innerText = this.dataset.date;
+                document.getElementById('card-pay').innerText = this.dataset.pay;
+                document.getElementById('card-status').innerText = this.dataset.status;
+                document.getElementById('card-price').innerText = this.dataset.price;
+            });
+        });
+    </script>
+</body>
+</html>
