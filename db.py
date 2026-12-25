@@ -571,3 +571,78 @@ def analytics_stock_movement():
     rows = _fetch(sql)
     return [{"name": str(r[0]), "stock": int(r[1] or 0), "sold": int(r[2] or 0),
              "revenue": float(r[3] or 0)} for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# КЭШ АНАЛИТИКИ (замена materialized view)
+# ---------------------------------------------------------------------------
+
+def _ensure_cache_table():
+    """
+    Создать служебную таблицу кэша агрегатов, если её ещё нет.
+
+    В Access нет MATERIALIZED VIEW, поэтому роль материализованного
+    представления играет обычная таблица _AnalyticsCache: в неё один раз
+    пишется сводка, а отчёты читают готовые числа — без полного скана.
+    """
+    conn = _connect()
+    cur = conn.cursor()
+    try:
+        cur.execute("SELECT TOP 1 [Показатель] FROM [_AnalyticsCache]")
+    except Exception:
+        conn.rollback()
+        cur.execute("""
+            CREATE TABLE [_AnalyticsCache] (
+                [Показатель] TEXT(64),
+                [Значение]   CURRENCY,
+                [Обновлено]  DATETIME
+            )
+        """)
+        conn.commit()
+    cur.close()
+    conn.close()
+
+
+def refresh_analytics_cache():
+    """
+    Пересчитать сводку и записать её в кэш (аналог REFRESH MATERIALIZED VIEW).
+
+    Считаем агрегаты ОДИН раз тяжёлым запросом и сохраняем в _AnalyticsCache.
+    Отчёты затем читают кэш, не пересчитывая по всей таблице заказов.
+    """
+    _ensure_cache_table()
+    s = analytics_summary()
+    top = analytics_top_products(1)
+    top_name = top[0]["product"] if top else "—"
+
+    conn = _connect()
+    cur = conn.cursor()
+    cur.execute("DELETE FROM [_AnalyticsCache]")
+    for name, val in [("ВсегоЗаказов", s["total_orders"]),
+                      ("Выручка", s["total_revenue"]),
+                      ("СреднийЧек", s["avg_check"]),
+                      ("ТопТоварВыручка", top[0]["revenue"] if top else 0)]:
+        cur.execute("INSERT INTO [_AnalyticsCache] ([Показатель],[Значение],[Обновлено]) "
+                    "VALUES (?,?,Now())", (name, float(val)))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return {"refreshed": True, "top_product": top_name}
+
+
+def get_cached_summary():
+    """
+    Прочитать сводку из кэша (без пересчёта).
+
+    GROUP BY по кэшу; если кэш пуст — считаем и кладём (первый вызов).
+    """
+    _ensure_cache_table()
+    rows = _fetch("SELECT [Показатель], [Значение], [Обновлено] "
+                  "FROM [_AnalyticsCache]")
+    if not rows:
+        refresh_analytics_cache()
+        rows = _fetch("SELECT [Показатель], [Значение], [Обновлено] "
+                      "FROM [_AnalyticsCache]")
+    data = {str(r[0]): float(r[1] or 0) for r in rows}
+    updated = str(rows[0][2]) if rows else ""
+    return {"data": data, "updated": updated, "cached": True}
