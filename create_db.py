@@ -13,7 +13,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from db_builder import (
-    build_database, write_schema_version, counter, text, integer, currency, datetime_,
+    build_database, write_schema_version, dump_schema,
+    counter, text, integer, currency, datetime_,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +59,11 @@ TABLES = [
             ("Харитонов Георгий Кириллович", "lapavas_uta91@mail.ru", DEMO_PASSWORD_HASH,
              "+7 (903) 665-90-14", "1994-08-30 00:00:00"),
         ],
+        # UNIQUE-индекс: почта покупателя не должна повторяться
+        # (аналог UNIQUE-ограничения; Access не даёт его в CREATE TABLE).
+        "indexes": [
+            {"columns": ["Почта"], "unique": True, "name": "uq_pocта"},
+        ],
     },
     # ---- Бренды (родитель для товаров) ----
     {
@@ -94,6 +100,11 @@ TABLES = [
         "foreign_keys": [
             {"column": "КодБренда", "ref_table": "Бренд", "ref_column": "КодБренда"},
         ],
+        # Индексы по FK-полю и категории — ускоряют JOIN и фильтрацию.
+        "indexes": [
+            {"columns": ["КодБренда"], "name": "ix_tovar_brand"},
+            {"columns": ["Категория"], "name": "ix_tovar_category"},
+        ],
         "rows": [
             (1, "Nike Air Force 1 '07", "Кроссовки", "42", 12990.0, 25),
             (1, "Nike Air Max 90", "Кроссовки", "43", 15990.0, 18),
@@ -124,6 +135,11 @@ TABLES = [
         "foreign_keys": [
             {"column": "КодПокупателя", "ref_table": "Покупатель", "ref_column": "КодПокупателя"},
         ],
+        # Индексы по FK-полю и дате заказа
+        "indexes": [
+            {"columns": ["КодПокупателя"], "name": "ix_order_buyer"},
+            {"columns": ["ДатаЗаказа"], "name": "ix_order_date"},
+        ],
         "rows": [
             (1, "2026-05-10 00:00:00", "Карта", 25980.0, "Оплачен"),
             (2, "2026-05-12 00:00:00", "Наличные", 9990.0, "Оплачен"),
@@ -150,6 +166,11 @@ TABLES = [
             {"column": "НомерЗаказа", "ref_table": "Заказ", "ref_column": "НомерЗаказа"},
             {"column": "КодТовара", "ref_table": "Товар", "ref_column": "КодТовара"},
         ],
+        # Индексы по FK-полям состава заказа
+        "indexes": [
+            {"columns": ["НомерЗаказа"], "name": "ix_item_order"},
+            {"columns": ["КодТовара"], "name": "ix_item_product"},
+        ],
         "rows": [
             (1, 1, 2, 25980.0),
             (2, 4, 1, 9990.0),
@@ -171,6 +192,7 @@ TABLES = [
 
 if __name__ == "__main__":
     build_database(DB_PATH, TABLES)
-    # Фиксируем версию схемы в служебной таблице _SchemaInfo
     write_schema_version(DB_PATH)
+    # Снимок схемы (таблицы, колонки, индексы, число строк) — вместо EXPLAIN
+    dump_schema(DB_PATH, os.path.join(BASE_DIR, "schema_report.txt"))
     print("База создана:", DB_PATH)
