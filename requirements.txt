@@ -1,2 +1,5 @@
 Flask==3.0.3
-pyodbc==5.1.0
+python-dotenv==1.0.1
+
+# Тесты
+pytest==8.3.3

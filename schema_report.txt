@@ -11,7 +11,8 @@
    - Название                 VARCHAR      null=Y
    - Страна                   VARCHAR      null=Y
    - Описание                 VARCHAR      null=Y
-   UNIQUE   Index_2634E474_2539_4AEA (КодБренда)
+   UNIQUE   Index_EE7C3A64_DED6_47E2 (КодБренда)
+   UNIQUE   uq_brand               (Название)
    строк: 6
 
 Таблица: Заказ
@@ -21,7 +22,7 @@
    - СпособОплаты             VARCHAR      null=Y
    - СуммаЗаказа              CURRENCY     null=Y
    - СтатусЗаказа             VARCHAR      null=Y
-   UNIQUE   Index_2A0E36D7_8ED8_4F35 (НомерЗаказа)
+   UNIQUE   Index_EAEA0FA6_F510_40DB (НомерЗаказа)
    index    fk_Заказ_1             (КодПокупателя)
    index    ix_order_buyer         (КодПокупателя)
    index    ix_order_date          (ДатаЗаказа)
@@ -33,7 +34,7 @@
    - КодТовара                INTEGER      null=Y
    - Количество               INTEGER      null=Y
    - ЦенаПозиции              CURRENCY     null=Y
-   UNIQUE   Index_0A27DEC4_49F1_4022 (КодПозиции)
+   UNIQUE   Index_641B6ED2_EFDE_4D7E (КодПозиции)
    index    fk_ПозицияЗаказа_1     (НомерЗаказа)
    index    fk_ПозицияЗаказа_2     (КодТовара)
    index    ix_item_order          (НомерЗаказа)
@@ -47,8 +48,8 @@
    - Пароль                   VARCHAR      null=Y
    - Телефон                  VARCHAR      null=Y
    - ДатаРождения             DATETIME     null=Y
-   UNIQUE   Index_A405C17E_D23D_4844 (КодПокупателя)
-   UNIQUE   uq_pocта               (Почта)
+   UNIQUE   Index_187BA572_4ABD_4A1A (КодПокупателя)
+   UNIQUE   uq_pochta              (Почта)
    строк: 8
 
 Таблица: Товар
@@ -59,7 +60,7 @@
    - Размер                   VARCHAR      null=Y
    - Цена                     CURRENCY     null=Y
    - Остаток                  INTEGER      null=Y
-   UNIQUE   Index_D690E098_C14B_45F6 (КодТовара)
+   UNIQUE   Index_C2F3F9E5_1A8E_4763 (КодТовара)
    index    fk_Товар_1             (КодБренда)
    index    ix_tovar_brand         (КодБренда)
    index    ix_tovar_category      (Категория)
