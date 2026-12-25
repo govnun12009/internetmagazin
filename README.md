@@ -17,7 +17,27 @@
 
 | Витрина | Аналитика (SQL-отчёты) |
 |:---:|:---:|
-| ![Витрина](docs/preview_home.png) | ![Аналитика](docs/preview_analytics.png) |
+| ![Витрина](screenshots/01_home.png) | ![Аналитика](screenshots/02_analytics.png) |
+
+<details>
+<summary><b>Показать все слайды презентации (10)</b></summary>
+
+| | |
+|:---:|:---:|
+| <img src='screenshots/slides/slide-01.png' width='340'> | <img src='screenshots/slides/slide-02.png' width='340'> |
+| <img src='screenshots/slides/slide-03.png' width='340'> | <img src='screenshots/slides/slide-04.png' width='340'> |
+| <img src='screenshots/slides/slide-05.png' width='340'> | <img src='screenshots/slides/slide-06.png' width='340'> |
+| <img src='screenshots/slides/slide-07.png' width='340'> | <img src='screenshots/slides/slide-08.png' width='340'> |
+| <img src='screenshots/slides/slide-09.png' width='340'> | <img src='screenshots/slides/slide-10.png' width='340'> |
+
+</details>
+
+---
+
+## 📄 Презентация проекта
+
+Готовая презентация о программе (10 слайдов) — [`магазин обуви.pdf`](магазин%20обуви.pdf) (PDF).
+Исходник PowerPoint — `*.pptx` в корне репозитория.
 
 ---
 

@@ -27,6 +27,7 @@
 """
 import os
 import pyodbc
+from werkzeug.security import generate_password_hash, check_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "МагазинКроссовок.mdb")
@@ -200,20 +201,44 @@ def get_buyer_orders(buyer_id):
 # ---------------------------------------------------------------------------
 
 def authenticate_buyer(email, password):
-    """Проверка учётных данных покупателя. Возвращает (код, ФИО) или None."""
-    row = _fetch("SELECT [КодПокупателя], [ФИО] FROM [Покупатель] "
-                 "WHERE [Почта] = ? AND [Пароль] = ?",
-                 (str(email), str(password)), one=True)
-    return (int(row[0]), str(row[1])) if row else None
+    """
+    Проверка учётных данных покупателя. Возвращает (код, ФИО) или None.
+
+    Пароль в базе хранится НЕ в открытом виде, а как хеш (werkzeug,
+    pbkdf2/scrypt с индивидуальной солью). Поэтому сравнение идёт не в SQL
+    («WHERE Пароль = ?»), а средствами check_password_hash — так утечка
+    таблицы не раскрывает пароли пользователей.
+    """
+    row = _fetch("SELECT [КодПокупателя], [ФИО], [Пароль] FROM [Покупатель] "
+                 "WHERE [Почта] = ?", (str(email),), one=True)
+    if not row:
+        return None
+    if not check_password_hash(str(row[2] or ''), str(password)):
+        return None
+    return (int(row[0]), str(row[1]))
 
 
 def register_buyer(fio, email, password, phone, birthday):
-    """Добавить нового покупателя (INSERT с параметрами)."""
+    """
+    Добавить нового покупателя (INSERT с параметрами).
+
+    Пароль сохраняется как хеш (generate_password_hash) — открытый текст
+    в базу не попадает. Перед вставкой значения проверяются (валидация
+    на уровне приложения, т.к. Access не поддерживает CHECK в SQL).
+    """
+    if not fio or not email or not password:
+        raise ValueError("ФИО, почта и пароль обязательны")
+    email = str(email).strip()
+    if '@' not in email:
+        raise ValueError("Некорректный адрес почты")
+
+    password_hash = generate_password_hash(str(password))
+
     conn = _connect()
     cur = conn.cursor()
     cur.execute("INSERT INTO [Покупатель] ([ФИО], [Почта], [Пароль], [Телефон], "
                 "[ДатаРождения]) VALUES (?, ?, ?, ?, ?)",
-                (str(fio), str(email), str(password), str(phone), birthday))
+                (str(fio), email, password_hash, str(phone), birthday))
     conn.commit()
     cur.close()
     conn.close()
@@ -225,25 +250,39 @@ def register_buyer(fio, email, password, phone, birthday):
 
 def create_order(buyer_id, product_id, quantity, pay_method):
     """
-    Создать заказ и его позицию в ОДНОЙ транзакции.
+    Создать заказ, его позицию И уменьшить склад — всё в ОДНОЙ транзакции.
 
     Порядок действий:
-      1) сумма считается в СУБД по цене товара: SUM([Цена]) — читаем цену
-         из [Товар] по коду (клиенту доверять сумму нельзя);
-      2) INSERT в [Заказ];
-      3) получаем номер созданного заказа (MAX по покупателю);
-      4) INSERT в [ПозицияЗаказа] с суммой = цена товара × количество;
-      5) commit() — фиксируем ОБЕ вставки сразу. Если на любом шаге
-         произойдёт ошибка, транзакция не будет зафиксирована и в базе
-         не останется «заказа без позиций».
+      1) читаем цену и остаток товара из [Товар] по коду
+         (клиенту доверять сумму и наличие нельзя — берём из СУБД);
+      2) ВАЛИДАЦИЯ (аналог CHECK, т.к. Access не поддерживает CHECK в SQL):
+         количество > 0 и остаток достаточен — иначе ошибка;
+      3) INSERT в [Заказ];
+      4) получаем номер заказа (MAX по покупателю);
+      5) INSERT в [ПозицияЗаказа] (цена позиции = цена × количество);
+      6) UPDATE [Товар] — списываем проданное количество со склада;
+      7) commit() — фиксируем ВСЕ операции разом. При любой ошибке —
+         rollback: не останется «заказа без позиции» или «проданного товара
+         со старым остатком».
     """
-    price_row = _fetch("SELECT [Цена] FROM [Товар] WHERE [КодТовара] = ?",
-                       (int(product_id),), one=True)
-    if not price_row or price_row[0] is None:
-        return None
+    product = _fetch("SELECT [Цена], [Остаток] FROM [Товар] WHERE [КодТовара] = ?",
+                     (int(product_id),), one=True)
+    if not product or product[0] is None:
+        raise ValueError("Товар не найден")
 
-    unit_price = float(price_row[0])
-    total_sum = unit_price * int(quantity)
+    unit_price = float(product[0])
+    stock = int(product[1] or 0)
+    quantity = int(quantity)
+
+    # --- Валидация (аналог CHECK-ограничений Цена>0, Остаток>=0, Количество>0) ---
+    if unit_price <= 0:
+        raise ValueError("Некорректная цена товара")
+    if quantity <= 0:
+        raise ValueError("Количество должно быть больше нуля")
+    if quantity > stock:
+        raise ValueError("Недостаточно товара на складе (доступно: %d)" % stock)
+
+    total_sum = unit_price * quantity
 
     conn = _connect()
     try:
@@ -265,9 +304,17 @@ def create_order(buyer_id, product_id, quantity, pay_method):
             INSERT INTO [ПозицияЗаказа]
             ([НомерЗаказа], [КодТовара], [Количество], [ЦенаПозиции])
             VALUES (?, ?, ?, ?)
-        """, (order_id, int(product_id), int(quantity), total_sum))
+        """, (order_id, int(product_id), quantity, total_sum))
 
-        # 4) Фиксируем обе вставки одной транзакцией
+        # 4) ДВИЖЕНИЕ СКЛАДА: списываем проданное количество.
+        #    Отдельный курсор: после SELECT на исходном курсоре Access
+        #    переводит его в режим чтения и UPDATE не сработал бы.
+        cur2 = conn.cursor()
+        cur2.execute("UPDATE [Товар] SET [Остаток] = [Остаток] - ? WHERE [КодТовара] = ?",
+                     (quantity, int(product_id)))
+        cur2.close()
+
+        # 5) Фиксируем все операции одной транзакцией
         conn.commit()
         return order_id
     except Exception:
@@ -451,3 +498,76 @@ def analytics_stock_value():
     """
     row = _fetch("SELECT SUM([Цена] * [Остаток]) FROM [Товар]", one=True)
     return float(row[0] or 0) if row else 0.0
+
+
+# ---------------------------------------------------------------------------
+# Схема БД и движение склада (INSERT / UPDATE, не только SELECT)
+# ---------------------------------------------------------------------------
+
+def get_schema_version():
+    """
+    Версия схемы из служебной таблицы _SchemaInfo.
+
+    Версия — «паспорт» базы: показывает, к какой ревизии относится структура.
+    Служит основой миграций (обновление с версии N до N+1).
+    """
+    try:
+        row = _fetch("SELECT TOP 1 [Версия], [ДатаСоздания] FROM [_SchemaInfo]", one=True)
+        if row:
+            return {"version": str(row[0]), "created": str(row[1])}
+    except Exception:
+        pass
+    return {"version": "не задана", "created": ""}
+
+
+def cancel_order(order_id):
+    """
+    Отменить заказ: вернуть проданные позиции на склад (UPDATE) и удалить заказ.
+
+    Демонстрирует обратное движение склада. Всё — в одной транзакции.
+    Access не умеет UPDATE с коррелированным подзапросом в WHERE, поэтому
+    позиции перебираем в Python и обновляем склад по одной (простые UPDATE).
+    """
+    conn = _connect()
+    try:
+        cur = conn.cursor()
+        # 1) Читаем позиции заказа
+        cur.execute("SELECT [КодТовара], [Количество] FROM [ПозицияЗаказа] "
+                    "WHERE [НомерЗаказа] = ?", (int(order_id),))
+        items = cur.fetchall()
+        # 2) Возврат на склад по каждой позиции (отдельный курсор — см. create_order)
+        cur2 = conn.cursor()
+        for code, qty in items:
+            cur2.execute("UPDATE [Товар] SET [Остаток] = [Остаток] + ? "
+                         "WHERE [КодТовара] = ?", (int(qty or 0), int(code)))
+        cur2.close()
+        # 3) Удаляем позиции и заказ
+        cur.execute("DELETE FROM [ПозицияЗаказа] WHERE [НомерЗаказа] = ?", (int(order_id),))
+        cur.execute("DELETE FROM [Заказ] WHERE [НомерЗаказа] = ?", (int(order_id),))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def analytics_stock_movement():
+    """
+    Движение склада: сколько каждого товара продано (по позициям заказов).
+
+    GROUP BY по товару из [ПозицияЗаказа] с суммированием проданного
+    количества — показывает реальное движение, а не статичный остаток.
+    """
+    sql = """
+        SELECT t.[Название], t.[Остаток] AS [ОстатокСейчас],
+               SUM(p.[Количество]) AS [Продано],
+               SUM(p.[ЦенаПозиции]) AS [Выручка]
+        FROM [Товар] t
+        INNER JOIN [ПозицияЗаказа] p ON t.[КодТовара] = p.[КодТовара]
+        GROUP BY t.[Название], t.[Остаток]
+        ORDER BY SUM(p.[Количество]) DESC
+    """
+    rows = _fetch(sql)
+    return [{"name": str(r[0]), "stock": int(r[1] or 0), "sold": int(r[2] or 0),
+             "revenue": float(r[3] or 0)} for r in rows]
